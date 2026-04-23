@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADEGest Pro Firebase</title>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+<style>
+body{font-family:Arial;background:#f4f6fb;margin:0}
+header{background:#0b3d91;color:#fff;padding:15px;text-align:center}
+nav{display:flex;justify-content:center;background:#fff;padding:10px}
+nav button{margin:5px;padding:10px 20px;border:none;border-radius:20px;cursor:pointer}
+.section{display:none;padding:20px}
+.active{display:block}
+.card{background:#fff;padding:20px;border-radius:15px;margin:10px auto;max-width:500px}
+input,select{width:100%;padding:10px;margin:8px 0;border-radius:10px;border:1px solid #ccc}
+button{background:#0b3d91;color:#fff}
+table{width:100%;background:#fff;border-radius:10px}
+td,th{padding:10px;text-align:center}
+</style>
+</head>
+
+<body>
+
+<div id="loginBox">
+  <div class="card">
+    <h3>🔐 Criar PIN</h3>
+    <input id="pinInput" type="password">
+    <button onclick="setPin()">Entrar</button>
+  </div>
+</div>
+
+<header>
+  <h2>ADEGest Pro Firebase</h2>
+</header>
+
+<nav>
+  <button onclick="show('painel')">Painel</button>
+  <button onclick="show('prod')">Produtos</button>
+  <button onclick="show('vendas')">Vendas</button>
+</nav>
+
+<div id="painel" class="section active">
+  <div class="card">
+    <h3>Total: <span id="totalVendas">0</span> Kz</h3>
+    <div id="vendaHistorico"></div>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead>
+        <tr><th>Produto</th><th>Preço</th><th>Stock</th></tr>
+      </thead>
+      <tbody id="lista"></tbody>
+    </table>
+  </div>
+</div>
+
+<div id="prod" class="section">
+  <div class="card">
+    <h3>Adicionar Produto</h3>
+    <input id="nome" placeholder="Nome">
+    <input id="preco" type="number" placeholder="Preço">
+    <input id="qtd" type="number" placeholder="Quantidade">
+    <button onclick="add()">Salvar</button>
+  </div>
+</div>
+
+<div id="vendas" class="section">
+  <div class="card">
+    <h3>Nova Venda</h3>
+    <select id="select"></select>
+    <input id="qvenda" type="number" placeholder="Quantidade">
+    <button onclick="vender()">Vender</button>
+  </div>
+</div>
+
+<script type="module">
+
+// 🔥 FIREBASE
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getFirestore, collection, addDoc, getDocs, updateDoc, doc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+// 🔑 COLE SUAS CREDENCIAIS AQUI
+ const firebaseConfig = {
+   apiKey: "AIzaSyAUAveLBpbPfdNN3XyPV81iWhOpuwhl0Ys",
+   authDomain: "gestcomercio-67a87.firebaseapp.com",
+   projectId: "gestcomercio-67a87",
+   storageBucket: "gestcomercio-67a87.firebasestorage.app",
+   messagingSenderId: "1067216905069",
+   appId: "1:1067216905069:web:75452aa2b188dd40b3b064",
+   measurementId: "G-SBWF8T99E9"
+ };
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+// 📦 DADOS
+let produtos = [];
+let historico = [];
+let vendasTotal = 0;
+let pin = null;
+
+// 🔐 LOGIN
+window.setPin = function() {
+  let p = document.getElementById("pinInput").value;
+  if(p.length < 3) return alert("PIN fraco");
+  pin = p;
+  document.getElementById("loginBox").style.display="none";
+  carregarProdutos();
+  carregarVendas();
+};
+
+// 📦 CARREGAR PRODUTOS
+async function carregarProdutos(){
+  produtos = [];
+  let snap = await getDocs(collection(db,"produtos"));
+  snap.forEach(doc=>{
+    produtos.push({id:doc.id,...doc.data()});
+  });
+  render();
+}
+
+// 💾 ADD PRODUTO
+window.add = async function(){
+  let nome = nomeInput.value;
+  let preco = parseFloat(precoInput.value);
+  let qtd = parseInt(qtdInput.value);
+
+  await addDoc(collection(db,"produtos"),{nome,preco,qtd});
+  carregarProdutos();
+};
+
+// 💸 VENDER
+window.vender = async function(){
+  let idx = select.value;
+  let qtdVenda = parseInt(qvenda.value);
+
+  let p = produtos[idx];
+  if(p.qtd < qtdVenda) return alert("Sem stock");
+
+  await updateDoc(doc(db,"produtos",p.id),{
+    qtd:p.qtd - qtdVenda
+  });
+
+  await addDoc(collection(db,"vendas"),{
+    produto:p.nome,
+    qtd:qtdVenda,
+    valor:p.preco*qtdVenda
+  });
+
+  carregarProdutos();
+  carregarVendas();
+};
+
+// 📜 VENDAS
+async function carregarVendas(){
+  historico=[];
+  vendasTotal=0;
+
+  let snap = await getDocs(collection(db,"vendas"));
+  snap.forEach(doc=>{
+    let v = doc.data();
+    historico.push(v);
+    vendasTotal += v.valor;
+  });
+
+  render();
+}
+
+// 🎨 RENDER
+function render(){
+  lista.innerHTML="";
+  select.innerHTML="";
+
+  produtos.forEach((p,i)=>{
+    lista.innerHTML+=`
+      <tr>
+        <td>${p.nome}</td>
+        <td>${p.preco}</td>
+        <td>${p.qtd}</td>
+      </tr>
+    `;
+    select.innerHTML+=`<option value="${i}">${p.nome}</option>`;
+  });
+
+  totalVendas.innerText=vendasTotal;
+
+  vendaHistorico.innerHTML="";
+  historico.forEach(v=>{
+    vendaHistorico.innerHTML+=`<div>${v.produto} - ${v.qtd} (${v.valor} Kz)</div>`;
+  });
+}
+
+// 🔄 NAV
+window.show = function(id){
+  document.querySelectorAll(".section").forEach(s=>s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+};
+
+</script>
+
+</body>
+</html>
